@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Password Strength Tool</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #121a33;
+      --text: #e6e9f2;
+      --muted: #aab3c5;
+      --accent: #5cc8ff;
+      --good: #37d67a;
+      --warn: #ffd166;
+      --bad: #ff6b6b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji";
+      background: radial-gradient(1200px 800px at 20% 10%, rgba(92,200,255,0.15), transparent),
+                  radial-gradient(1000px 900px at 80% 0%, rgba(55,214,122,0.12), transparent),
+                  var(--bg);
+      color: var(--text);
+    }
+    .container {
+      max-width: 720px; margin: 48px auto; padding: 0 16px;
+    }
+    .card {
+      background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0));
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 16px; padding: 24px; box-shadow: 0 10px 40px rgba(0,0,0,0.25);
+      backdrop-filter: blur(6px);
+    }
+    h1 { margin: 0 0 16px; font-weight: 700; letter-spacing: 0.2px; }
+    p.desc { margin: 0 0 24px; color: var(--muted); }
+    label { display: block; margin-bottom: 8px; color: var(--muted); }
+    .row { display: flex; gap: 12px; align-items: center; }
+    input[type="password"], input[type="text"] {
+      width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12);
+      background: #0e1530; color: var(--text); outline: none;
+    }
+    .toggle {
+      cursor: pointer; background: #0e1530; border: 1px solid rgba(255,255,255,0.12);
+      color: var(--muted); border-radius: 10px; padding: 10px 12px; min-width: 88px;
+    }
+    .meter {
+      height: 10px; border-radius: 999px; background: rgba(255,255,255,0.08);
+      overflow: hidden; margin: 12px 0 6px;
+    }
+    .bar { height: 100%; width: 0%; background: linear-gradient(90deg, #ff6b6b, #ffd166, #37d67a);
+           transition: width 180ms ease-out; }
+    .verdict {
+      font-weight: 600; margin-bottom: 8px;
+    }
+    .score { color: var(--muted); font-size: 14px; }
+    ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); }
+    .hint { font-size: 13px; color: var(--muted); margin-top: 10px; }
+    .pill {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; margin-right: 8px;
+      background: rgba(255,255,255,0.06); color: var(--muted);
+    }
+  </style>
+  <meta name="description" content="Assess password strength with a 0–100 score, verdict, and suggestions." />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" content="#0b1020" />
+  <meta name="robots" content="noindex" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;" />
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>Password Strength</h1>
+      <p class="desc">Live assessment based on length, character variety, repetition, and common patterns.</p>
+
+      <label for="pw">Password</label>
+      <div class="row">
+        <input id="pw" type="password" placeholder="Enter password" autocomplete="new-password" />
+        <button id="toggle" class="toggle" type="button">Show</button>
+      </div>
+      <div class="meter"><div id="bar" class="bar"></div></div>
+      <div class="verdict" id="verdict">Very Weak</div>
+      <div class="score" id="score">Score: 0/100</div>
+
+      <div style="margin-top: 12px;">
+        <span class="pill" id="len-pill">len:0</span>
+        <span class="pill" id="lower-pill">a-z:✗</span>
+        <span class="pill" id="upper-pill">A-Z:✗</span>
+        <span class="pill" id="digit-pill">0-9:✗</span>
+        <span class="pill" id="special-pill">!@#:✗</span>
+      </div>
+
+      <h3 style="margin:16px 0 6px;">Suggestions</h3>
+      <ul id="sugs"></ul>
+      <div class="hint">Tip: Use a passphrase with 3–4 random words plus symbols/numbers.</div>
+    </div>
+  </div>
+
+  <script>
+    const SPECIAL_RE = /[~`!@#$%^&*()\-_=+\[\]{}|;:'",.<>/?]/;
+    const COMMON = new Set([
+      'password','123456','123456789','qwerty','abc123','letmein','admin','welcome','iloveyou','monkey'
+    ]);
+
+    function clamp(n, min, max){ return Math.max(min, Math.min(max, n)); }
+
+    function evaluate(password){
+      const suggestions = [];
+      if(!password){
+        return {score:0, verdict:'Very Weak', suggestions:[
+          'Use a longer passphrase (at least 12–16 characters).',
+          'Include uppercase, lowercase, numbers, and special characters.'
+        ], details:{}};
+      }
+
+      let score = 0;
+      const len = password.length;
+      if(len < 8){ score += 5; suggestions.push('Use at least 8 characters; 12+ is better.'); }
+      else if(len < 12){ score += 20; }
+      else if(len < 16){ score += 30; }
+      else { score += 40; }
+
+      const hasLower = /[a-z]/.test(password);
+      const hasUpper = /[A-Z]/.test(password);
+      const hasDigit = /\d/.test(password);
+      const hasSpecial = SPECIAL_RE.test(password);
+
+      let variety = 0;
+      if(hasLower) variety += 10; else suggestions.push('Add lowercase letters.');
+      if(hasUpper) variety += 10; else suggestions.push('Add uppercase letters.');
+      if(hasDigit) variety += 10; else suggestions.push('Include numbers.');
+      if(hasSpecial) variety += 10; else suggestions.push('Include special characters (e.g., !@#...).');
+      score += variety;
+
+      if(/(.)\1{2,}/.test(password)){
+        score -= 10; suggestions.push('Avoid repeating the same character multiple times.');
+      }
+      if(/0123|1234|2345|3456|4567|5678|6789|7890/.test(password) ||
+         /abcd|bcde|cdef|defg|efgh|fghi|ghij|hijk|ijkl|jklm|klmn|lmno|mnop|nopq|opqr|pqrs|qrst|rstu|stuv|tuvw|uvwx|vwxy|wxyz/i.test(password)){
+        score -= 5; suggestions.push('Avoid common sequences (e.g., 1234, abcd).');
+      }
+      if(COMMON.has(password.toLowerCase())){
+        score -= 30; suggestions.push('Do not use common passwords.');
+      }
+
+      score = clamp(score, 0, 100);
+      let verdict = 'Very Weak';
+      if(score >= 85) verdict = 'Excellent';
+      else if(score >= 70) verdict = 'Strong';
+      else if(score >= 55) verdict = 'Good';
+      else if(score >= 40) verdict = 'Fair';
+
+      // unique suggestions
+      const seen = new Set();
+      const uniq = [];
+      for(const s of suggestions){ if(!seen.has(s)){ seen.add(s); uniq.push(s); } }
+
+      return { score, verdict, suggestions: uniq, details:{ len, hasLower, hasUpper, hasDigit, hasSpecial } };
+    }
+
+    const pw = document.getElementById('pw');
+    const toggle = document.getElementById('toggle');
+    const bar = document.getElementById('bar');
+    const verdictEl = document.getElementById('verdict');
+    const scoreEl = document.getElementById('score');
+    const sugs = document.getElementById('sugs');
+    const lenPill = document.getElementById('len-pill');
+    const lowerPill = document.getElementById('lower-pill');
+    const upperPill = document.getElementById('upper-pill');
+    const digitPill = document.getElementById('digit-pill');
+    const specialPill = document.getElementById('special-pill');
+
+    function render(){
+      const {score, verdict, suggestions, details} = evaluate(pw.value);
+      bar.style.width = score + '%';
+      verdictEl.textContent = verdict;
+      scoreEl.textContent = `Score: ${score}/100`;
+      sugs.innerHTML = suggestions.map(s => `<li>${s}</li>`).join('');
+      lenPill.textContent = `len:${details.len || 0}`;
+      lowerPill.textContent = `a-z:${details.hasLower ? '✓' : '✗'}`;
+      upperPill.textContent = `A-Z:${details.hasUpper ? '✓' : '✗'}`;
+      digitPill.textContent = `0-9:${details.hasDigit ? '✓' : '✗'}`;
+      specialPill.textContent = `!@#:${details.hasSpecial ? '✓' : '✗'}`;
+    }
+
+    pw.addEventListener('input', render);
+    toggle.addEventListener('click', () => {
+      pw.type = pw.type === 'password' ? 'text' : 'password';
+      toggle.textContent = pw.type === 'password' ? 'Show' : 'Hide';
+    });
+
+    render();
+  </script>
+</body>
+</html>
+
+
